@@ -1,0 +1,39 @@
+export type GiftKind = 'text' | 'photo' | 'video' | 'audio' | 'coupon';
+
+export type Calendar = {
+  id: string;
+  owner_id: string;
+  title: string;
+  recipient_name: string | null;
+  start_date: string;
+  days: number;
+  timezone: string;
+  share_code: string;
+};
+
+export type Gift = {
+  id: string;
+  calendar_id: string;
+  day: number;
+  kind: GiftKind;
+  title: string | null;
+  message: string | null;
+  media_path: string | null;
+  coupon_code: string | null;
+};
+
+export type CalendarDay = {
+  day: number;
+  unlocked: boolean;
+  has_gift: boolean;
+  opened: boolean;
+  unlocks_at: string;
+};
+
+export const KIND_LABEL: Record<GiftKind, string> = {
+  text: 'Carta',
+  photo: 'Foto',
+  video: 'Video',
+  audio: 'Audio',
+  coupon: 'Cupón',
+};
