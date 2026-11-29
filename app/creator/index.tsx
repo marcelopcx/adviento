@@ -1,14 +1,21 @@
+import { Canvas } from '@shopify/react-native-skia';
 import { router, Stack, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
+import { GiftSk } from '@/components/GiftMosaic';
 import { supabase } from '@/lib/supabase';
-import { Button, Field, c, s } from '@/lib/theme';
+import { Button, Field, Glass, NightScreen, c, s } from '@/lib/theme';
 import type { Calendar } from '@/lib/types';
 
 function nextDec1() {
   const now = new Date();
   const y = now.getMonth() === 11 ? now.getFullYear() + (now.getDate() > 1 ? 1 : 0) : now.getFullYear();
   return `${y}-12-01`;
+}
+
+function niceDate(iso: string) {
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('es', { day: 'numeric', month: 'long' });
 }
 
 export default function CreatorHome() {
@@ -38,34 +45,50 @@ export default function CreatorHome() {
   }
 
   return (
-    <ScrollView style={s.screen} contentContainerStyle={s.pad}>
+    <NightScreen>
       <Stack.Screen options={{
-        headerRight: () => <Pressable onPress={async () => { await supabase.auth.signOut(); router.replace('/'); }}>
-          <Text style={{ color: c.red }}>Salir</Text></Pressable>,
+        headerRight: () => (
+          <Pressable onPress={async () => { await supabase.auth.signOut(); router.replace('/'); }} hitSlop={10}>
+            <Text style={{ color: c.goldLight, fontWeight: '600' }}>Salir</Text>
+          </Pressable>
+        ),
       }} />
-      {cals.map((cal) => (
-        <Pressable key={cal.id} style={s.card} onPress={() => router.push({ pathname: '/creator/[id]', params: { id: cal.id } })}>
-          <Text style={s.h2}>{cal.title}</Text>
-          <Text style={s.muted}>{cal.recipient_name ? `Para ${cal.recipient_name} · ` : ''}Desde el {cal.start_date} · {cal.days} días</Text>
-          <Text style={[s.muted, { marginTop: 6 }]}>Código: <Text style={{ fontWeight: '700', color: c.ink, letterSpacing: 2 }}>{cal.share_code}</Text></Text>
+      {cals.map((cal, i) => (
+        <Pressable key={cal.id} onPress={() => router.push({ pathname: '/creator/[id]', params: { id: cal.id } })}
+          style={({ pressed }) => [pressed && { transform: [{ scale: 0.98 }] }]}>
+          <Glass style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+            <Canvas style={{ width: 64, height: 72 }}>
+              <GiftSk w={64} h={64} paper={(i * 3) % 9} day={i + 1} />
+            </Canvas>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={s.h2} numberOfLines={1}>{cal.title}</Text>
+              <Text style={s.muted}>{cal.recipient_name ? `Para ${cal.recipient_name} · ` : ''}desde el {niceDate(cal.start_date)} · {cal.days} días</Text>
+              <Text style={[s.muted, { marginTop: 4 }]}>Código <Text style={{ fontWeight: '800', color: c.goldLight, letterSpacing: 3 }}>{cal.share_code}</Text></Text>
+            </View>
+            <Text style={{ color: c.goldLight, fontSize: 22 }}>›</Text>
+          </Glass>
         </Pressable>
       ))}
       {cals.length === 0 && !creating && (
-        <Text style={[s.body, { color: c.muted }]}>Aún no tienes calendarios. Crea el primero y luego llena cada día con un regalo.</Text>
+        <View style={{ alignItems: 'center', gap: 8, paddingVertical: 24 }}>
+          <Text style={s.title}>Tu primer calendario</Text>
+          <Text style={[s.muted, { textAlign: 'center' }]}>Crea un calendario y llena cada día con una carta, una foto, un video, un audio o un cupón.</Text>
+        </View>
       )}
       {creating ? (
-        <View style={[s.card, { gap: 14 }]}>
+        <Glass style={{ gap: 14 }}>
+          <Text style={s.h2}>Nuevo calendario</Text>
           <Field label="Título" value={title} onChangeText={setTitle} />
           <Field label="Para quién" value={recipient} onChangeText={setRecipient} placeholder="Nombre (opcional)" />
           <Field label="Primer día (AAAA-MM-DD)" value={start} onChangeText={setStart} autoCapitalize="none" />
           <Field label="Número de días" value={days} onChangeText={setDays} keyboardType="number-pad" maxLength={2} />
-          {!!error && <Text style={{ color: c.red }}>{error}</Text>}
+          {!!error && <Text style={{ color: c.danger }}>{error}</Text>}
           <Button title="Crear calendario" onPress={create} disabled={!title || !/^\d{4}-\d{2}-\d{2}$/.test(start)} />
           <Button title="Cancelar" variant="ghost" onPress={() => setCreating(false)} />
-        </View>
+        </Glass>
       ) : (
-        <Button title="Nuevo calendario" onPress={() => setCreating(true)} />
+        <Button title="＋ Nuevo calendario" variant="gold" onPress={() => setCreating(true)} />
       )}
-    </ScrollView>
+    </NightScreen>
   );
 }

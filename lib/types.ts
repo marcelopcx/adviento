@@ -1,3 +1,5 @@
+import type { TileSpec } from './mosaic';
+
 export type GiftKind = 'text' | 'photo' | 'video' | 'audio' | 'coupon';
 
 export type Calendar = {
@@ -9,6 +11,9 @@ export type Calendar = {
   days: number;
   timezone: string;
   share_code: string;
+  layout_mode: 'random' | 'manual';
+  layout_seed: number;
+  layout: TileSpec[] | null;
 };
 
 export type Gift = {

@@ -1,39 +1,46 @@
 import { Redirect, router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import { supabase } from '@/lib/supabase';
-import { Button, c, s } from '@/lib/theme';
+import { Canvas } from '@shopify/react-native-skia';
+import { GiftSk } from '@/components/GiftMosaic';
+import { Button, NightScreen, c, s } from '@/lib/theme';
 import { useSession } from '@/lib/useSession';
 
 export default function Home() {
   const { session, ready, isCreator } = useSession();
-  const [joined, setJoined] = useState<string | null | undefined>(undefined);
+  const [joinedFor, setJoinedFor] = useState<{ user: string; cal: string | null } | null>(null);
 
   // Si es destinataria y ya se unió a un calendario, ir directo a él
+  const userId = session && !isCreator ? session.user.id : null;
   useEffect(() => {
-    if (!ready) return;
-    if (!session || isCreator) return setJoined(null);
-    supabase.from('calendar_members').select('calendar_id').eq('user_id', session.user.id)
+    if (!userId) return;
+    supabase.from('calendar_members').select('calendar_id').eq('user_id', userId)
       .order('joined_at', { ascending: false }).limit(1)
-      .then(({ data }) => setJoined(data?.[0]?.calendar_id ?? null));
-  }, [ready, session, isCreator]);
+      .then(({ data }) => setJoinedFor({ user: userId, cal: data?.[0]?.calendar_id ?? null }));
+  }, [userId]);
+  // undefined = todavía consultando
+  const joined = !ready ? undefined : !userId ? null : joinedFor?.user === userId ? joinedFor.cal : undefined;
 
   if (!ready || joined === undefined) {
-    return <View style={[s.screen, { justifyContent: 'center' }]}><ActivityIndicator color={c.red} /></View>;
+    return <View style={{ flex: 1, backgroundColor: c.night, justifyContent: 'center' }}><ActivityIndicator color={c.goldLight} /></View>;
   }
   if (isCreator) return <Redirect href="/creator" />;
   if (joined) return <Redirect href={{ pathname: '/c/[id]', params: { id: joined } }} />;
 
   return (
-    <SafeAreaView style={[s.screen, s.pad, { justifyContent: 'center' }]}>
-      <Text style={{ fontSize: 64, textAlign: 'center' }}>🎁</Text>
-      <Text style={[s.h1, { textAlign: 'center' }]}>Adviento</Text>
-      <Text style={[s.body, { textAlign: 'center', color: c.muted, marginBottom: 24 }]}>
+    <NightScreen center maxWidth={440}>
+      <View style={{ alignItems: 'center' }}>
+        <Canvas style={{ width: 160, height: 172 }}>
+          <GiftSk w={160} h={160} paper={0} day={24} />
+        </Canvas>
+      </View>
+      <Text style={[s.title, { fontSize: 60 }]}>Adviento</Text>
+      <Text style={[s.body, { textAlign: 'center', opacity: 0.85, marginBottom: 16 }]}>
         Una sorpresa cada día hasta Navidad.
       </Text>
       <Button title="Tengo un código" onPress={() => router.push('/join')} />
       <Button title="Quiero crear un calendario" variant="ghost" onPress={() => router.push('/login')} />
-    </SafeAreaView>
+    </NightScreen>
   );
 }

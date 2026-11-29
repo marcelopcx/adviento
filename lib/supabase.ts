@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import { AppState, Platform } from 'react-native';
+import { readFile } from './readFile';
 
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL!;
 const anonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY!;
@@ -24,11 +25,12 @@ if (Platform.OS !== 'web') {
 
 export const BUCKET = 'gifts';
 
-export async function uploadMedia(calendarId: string, giftId: string, uri: string, mime: string) {
+export async function uploadMedia(calendarId: string, giftId: string, uri: string, mime: string, file?: Blob) {
   const ext = mime.split('/')[1]?.split(';')[0] ?? 'bin';
   const path = `${calendarId}/${giftId}/${Date.now()}.${ext}`;
-  const body = await (await fetch(uri)).arrayBuffer();
-  const { error } = await supabase.storage.from(BUCKET).upload(path, body, { contentType: mime, upsert: true });
+  // En web el selector entrega un File; en el teléfono se lee la ruta local
+  const body = file ?? await readFile(uri);
+  const { error } = await supabase.storage.from(BUCKET).upload(path, body, { contentType: mime });
   if (error) throw error;
   return path;
 }
