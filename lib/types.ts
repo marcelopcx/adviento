@@ -1,6 +1,6 @@
 import type { TileSpec } from './mosaic';
 
-export type GiftKind = 'text' | 'photo' | 'video' | 'audio' | 'coupon';
+export type GiftKind = 'text' | 'photo' | 'video' | 'audio' | 'coupon' | 'physical';
 
 export type Calendar = {
   id: string;
@@ -14,6 +14,8 @@ export type Calendar = {
   layout_mode: 'random' | 'manual';
   layout_seed: number;
   layout: TileSpec[] | null;
+  logo_path: string | null;
+  theme: string | null;
 };
 
 export type Gift = {
@@ -24,7 +26,8 @@ export type Gift = {
   title: string | null;
   message: string | null;
   media_path: string | null;
-  coupon_code: string | null;
+  coupon_code: string | null; // cupón: «vale por…»; regalo físico: qué es
+  hint: string | null;        // regalo físico: dónde encontrarlo o cómo se entrega
 };
 
 export type CalendarDay = {
@@ -41,4 +44,5 @@ export const KIND_LABEL: Record<GiftKind, string> = {
   video: 'Video',
   audio: 'Audio',
   coupon: 'Cupón',
+  physical: 'Regalo físico',
 };

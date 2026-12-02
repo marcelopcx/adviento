@@ -1,12 +1,14 @@
-import { Canvas } from '@shopify/react-native-skia';
+import { Image } from 'expo-image';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Text, View } from 'react-native';
-import { GiftSk } from '@/components/GiftMosaic';
+import { ensureNotificationPermission } from '@/lib/notifications';
+import { useLastSeason } from '@/lib/lastTheme';
 import { supabase } from '@/lib/supabase';
-import { Button, Field, Glass, NightScreen, c, s } from '@/lib/theme';
+import { Button, Field, Glass, NightScreen, Title, c, s } from '@/lib/theme';
 
 export default function Join() {
+  const season = useLastSeason();
   const [code, setCode] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -22,6 +24,8 @@ export default function Join() {
       }
       const { data, error } = await supabase.rpc('join_calendar', { code });
       if (error) throw error;
+      // Primera vez en un calendario: pedir ya el permiso para el aviso diario
+      await ensureNotificationPermission().catch(() => false);
       router.replace({ pathname: '/c/[id]', params: { id: data as string } });
     } catch (e: any) {
       setError(e?.message?.includes('invalid_code')
@@ -33,21 +37,21 @@ export default function Join() {
   }
 
   return (
-    <NightScreen center maxWidth={440}>
-      <View style={{ alignItems: 'center' }}>
-        <Canvas style={{ width: 96, height: 106 }}>
-          <GiftSk w={96} h={96} paper={4} day={3} />
-        </Canvas>
+    <NightScreen center maxWidth={420} title="Abrir calendario">
+      <View style={{ alignItems: 'center', marginTop: 8 }}>
+        <Image source={season.icon} style={{ width: 112, height: 112 }} contentFit="contain" accessible={false} />
       </View>
-      <Text style={s.title}>Alguien te preparó algo</Text>
-      <Text style={[s.muted, { textAlign: 'center', marginTop: -8 }]}>Escribe el código de 6 letras que te dieron.</Text>
+      <Title style={{ fontSize: 34 }}>Escribe tu código</Title>
       <Glass style={{ gap: 14 }}>
-        <Field label="Código" value={code} onChangeText={(t) => setCode(t.toUpperCase())}
+        <Field label="Código de 6 letras" value={code} onChangeText={(t) => setCode(t.toUpperCase())}
           autoCapitalize="characters" autoCorrect={false} maxLength={6} placeholder="ABC123"
           style={{ fontSize: 28, letterSpacing: 8, textAlign: 'center', color: c.goldLight, fontWeight: '800' }} />
         {!!error && <Text style={{ color: c.danger }}>{error}</Text>}
         <Button title="Abrir calendario" onPress={join} loading={loading} disabled={code.length < 6} />
       </Glass>
+      <Text style={[s.muted, { textAlign: 'center', fontSize: 14 }]}>
+        Te lo dio quien preparó el calendario. No necesitas cuenta.
+      </Text>
     </NightScreen>
   );
 }

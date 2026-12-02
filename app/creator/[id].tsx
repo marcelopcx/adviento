@@ -1,39 +1,70 @@
 import * as Haptics from 'expo-haptics';
-import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Image } from 'expo-image';
+import { ActivityIndicator, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { GiftMosaic, type TileState } from '@/components/GiftMosaic';
-import { PAPERS, SIZES, layoutFor, type TileSpec } from '@/lib/mosaic';
-import { supabase } from '@/lib/supabase';
-import { Button, Chip, Glass, NightScreen, c, s } from '@/lib/theme';
+import { Icon } from '@/components/Icon';
+import { layoutFor, type TileSpec } from '@/lib/mosaic';
+import { setLastTheme } from '@/lib/lastTheme';
+import { seasonOfTheme } from '@/lib/seasons';
+import { Accordion } from '@/components/Accordion';
+import { ThemePicker } from '@/components/ThemePicker';
+import { themeOf } from '@/lib/themes';
+import * as ImagePicker from 'expo-image-picker';
+import { sendTestReminder } from '@/lib/notifications';
+import { signedUrl, supabase, uploadMedia } from '@/lib/supabase';
+import { Button, Chip, Field, Glass, NightScreen, c, s } from '@/lib/theme';
 import type { Calendar, Gift } from '@/lib/types';
+import { go } from '@/lib/nav';
+import { DateRange } from '@/components/DateRange';
+import { addDays, niceDate, span } from '@/lib/dates';
+import { scrolledRecently } from '@/lib/scrollGuard';
 
 export default function CreatorCalendar() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // `theme` y `title` llegan desde la lista para pintar el fondo y la barra al instante
+  const { id, theme: themeParam, title: titleParam } = useLocalSearchParams<{ id: string; theme?: string; title?: string }>();
   const [cal, setCal] = useState<Calendar | null>(null);
   const [gifts, setGifts] = useState<Gift[]>([]);
   const [opens, setOpens] = useState<Set<string>>(new Set());
-  const [editing, setEditing] = useState(false);
-  const [selected, setSelected] = useState<number | null>(null);
+  const [giftsLoaded, setGiftsLoaded] = useState(false);
+  const [draft, setDraft] = useState<{ title: string; recipient: string } | null>(null);
+  // Recordar el tema de este calendario para los menús y las cargas
+  useEffect(() => { if (cal) setLastTheme(cal.theme); }, [cal?.theme]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [logoPreview, setLogoPreview] = useState<string | null>(null);
+  const [logoBusy, setLogoBusy] = useState(false);
+  const [testMsg, setTestMsg] = useState('');
+  // Vista previa del logo ya guardado
+  useEffect(() => {
+    if (!cal?.logo_path || logoPreview) return;
+    signedUrl(cal.logo_path).then(setLogoPreview).catch(() => {});
+  }, [cal?.logo_path]); // eslint-disable-line react-hooks/exhaustive-deps
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const load = useCallback(() => {
     supabase.from('calendars').select('*').eq('id', id).single().then(({ data }) => setCal(data as Calendar));
     supabase.from('gifts').select('*').eq('calendar_id', id).then(({ data }) => {
       const g = (data as Gift[]) ?? [];
-      setGifts(g);
-      if (g.length) supabase.from('gift_opens').select('gift_id').in('gift_id', g.map((x) => x.id))
-        .then(({ data }) => setOpens(new Set((data ?? []).map((o) => o.gift_id))));
+      if (!g.length) { setGifts(g); setGiftsLoaded(true); return; }
+      supabase.from('gift_opens').select('gift_id').in('gift_id', g.map((x) => x.id)).then(({ data }) => {
+        setOpens(new Set((data ?? []).map((o) => o.gift_id)));
+        setGifts(g);
+        setGiftsLoaded(true);
+      });
     });
   }, [id]);
   useFocusEffect(load);
 
   // Guardar cambios de diseño con un pequeño retraso para no escribir en cada toque
+  const pending = useRef<Partial<Calendar>>({});
   const persist = useCallback((patch: Partial<Calendar>) => {
+    pending.current = { ...pending.current, ...patch };
     setCal((prev) => (prev ? { ...prev, ...patch } : prev));
     if (saveTimer.current) clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(() => {
-      supabase.from('calendars').update(patch).eq('id', id).then(({ error }) => { if (error) console.warn(error.message); });
+      const changes = pending.current;
+      pending.current = {};
+      supabase.from('calendars').update(changes).eq('id', id).then(({ error }) => { if (error) console.warn(error.message); });
     }, 500);
   }, [id]);
   useEffect(() => () => { if (saveTimer.current) clearTimeout(saveTimer.current); }, []);
@@ -46,18 +77,65 @@ export default function CreatorCalendar() {
     return opens.has(g.id) ? 'opened' : 'filled';
   }, [byDay, opens]);
 
-  if (!cal) return <View style={{ flex: 1, backgroundColor: c.night }} />;
+  if (!cal || !giftsLoaded) {
+    return <NightScreen snow={false} loading title={titleParam ?? ' '} theme={themeParam ? themeOf(themeParam) : undefined} />;
+  }
 
-  const sel = selected != null ? specs.find((t) => t.day === selected) : undefined;
+  const titleDraft = draft?.title ?? cal.title;
+  const recipientDraft = draft?.recipient ?? cal.recipient_name ?? '';
+  const setTitleDraft = (t: string) => setDraft({ title: t, recipient: recipientDraft });
+  const setRecipientDraft = (r: string) => setDraft({ title: titleDraft, recipient: r });
+
+  async function pickLogo() {
+    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.9 });
+    if (r.canceled) return;
+    const a = r.assets[0];
+    setLogoBusy(true);
+    try {
+      const mime = a.mimeType ?? a.file?.type ?? 'image/png';
+      const path = await uploadMedia(id, 'cover', a.uri, mime, a.file);
+      if (cal!.logo_path) await supabase.storage.from('gifts').remove([cal!.logo_path]);
+      await supabase.from('calendars').update({ logo_path: path }).eq('id', id);
+      setCal((prev) => (prev ? { ...prev, logo_path: path } : prev));
+      setLogoPreview(a.uri);
+    } catch (e: any) {
+      console.warn(e?.message);
+    } finally {
+      setLogoBusy(false);
+    }
+  }
+
+  async function removeLogo() {
+    if (!cal!.logo_path) return;
+    await supabase.storage.from('gifts').remove([cal!.logo_path]);
+    await supabase.from('calendars').update({ logo_path: null }).eq('id', id);
+    setCal((prev) => (prev ? { ...prev, logo_path: null } : prev));
+    setLogoPreview(null);
+  }
+
+  /** Guarda el título y el nombre (al salir del campo o pulsar «listo»). */
+  function saveNames() {
+    if (!draft) return;
+    const title = draft.title.trim() || seasonOfTheme(cal?.theme).texts.defaultTitle;
+    const recipient = draft.recipient.trim() || null;
+    setDraft(null);
+    if (title !== cal!.title || recipient !== cal!.recipient_name) persist({ title, recipient_name: recipient });
+  }
   const setManual = (next: TileSpec[]) => persist({ layout_mode: 'manual', layout: next });
 
-  function onTile(day: number) {
-    if (!editing) {
-      router.push({ pathname: '/creator/gift', params: { calendarId: id, day: String(day) } });
-      return;
+  /** Cambia el tema. Si es de otra temporada, los regalos conservan su lugar y tamaño y toman los papeles de la nueva. */
+  function chooseTheme(id: string) {
+    if (!cal || id === cal.theme) return;
+    const next = themeOf(id);
+    const patch: Partial<Calendar> = { theme: id };
+    if (seasonOfTheme(cal.theme).id !== next.season.id && cal.layout_mode === 'manual' && cal.layout) {
+      patch.layout = cal.layout.map((t, i) => ({ ...t, paper: next.papers[i % next.papers.length] }));
     }
-    Haptics.selectionAsync();
-    setSelected(selected === day ? null : day);
+    persist(patch);
+  }
+
+  function onTile(day: number) {
+    go.push({ pathname: '/creator/gift', params: { calendarId: id, day: String(day) } });
   }
 
   /** Mover un regalo a la posición de otro (los demás se desplazan). */
@@ -75,70 +153,121 @@ export default function CreatorCalendar() {
     setManual([...specs].sort((a, b) => a.day - b.day));
   }
 
-  function updateSelected(patch: Partial<TileSpec>) {
-    if (selected == null) return;
-    setManual(specs.map((t) => (t.day === selected ? { ...t, ...patch } : { ...t })));
-  }
+
+  const total = cal.days;
+  const withGift = gifts.filter((g) => g.day <= total).length;
+  const endDate = addDays(cal.start_date, total - 1);
+  const season = seasonOfTheme(cal.theme);
 
   return (
-    <NightScreen snow={false}>
-      <Stack.Screen options={{ title: cal.title }} />
-      <View style={st.top}>
-        <Glass style={{ flex: 1, minWidth: 260 }}>
-          <Text style={s.label}>Código para compartir</Text>
-          <Text style={{ fontSize: 34, fontWeight: '800', letterSpacing: 8, color: c.goldLight }}>{cal.share_code}</Text>
-          <Text style={s.muted}>{gifts.length} de {cal.days} días con regalo · {opens.size} abiertos</Text>
-          <Button title="Compartir código" variant="ghost" onPress={() => Share.share({
-            message: `Tienes un calendario de adviento esperándote 🎁 Abre la app Adviento y escribe el código ${cal.share_code}`,
-          })} />
-        </Glass>
-
-        <Glass style={{ flex: 1, minWidth: 260 }}>
-          <Text style={s.label}>Diseño del mosaico</Text>
-          <View style={st.row}>
-            <Chip label="🎲 Aleatorio" active={cal.layout_mode === 'random' && !editing}
-              onPress={() => { persist({ layout_mode: 'random', layout_seed: Math.floor(Math.random() * 1e6) }); setEditing(false); setSelected(null); }} />
-            <Chip label="🔢 Por día" onPress={sortByDay} />
-            <Chip label={editing ? '✓ Listo' : '✋ Editar'} active={editing}
-              onPress={() => { if (!editing && cal.layout_mode !== 'manual') setManual(specs); setEditing(!editing); setSelected(null); }} />
+    <NightScreen snow={false} title={cal.title} theme={themeOf(cal.theme)}>
+      {/* Lo principal: el código para compartir y los regalos */}
+      <Glass style={{ gap: 12 }}>
+        <View style={st.codeRow}>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={s.label}>Código para compartir</Text>
+            <Text style={{ fontSize: 32, fontWeight: '800', letterSpacing: 7, color: c.goldLight }}>{cal.share_code}</Text>
+            <Text style={[s.muted, { fontSize: 13 }]}>{withGift} de {total} días con regalo · {opens.size} abiertos</Text>
           </View>
-          <Text style={s.muted}>
-            {editing
-              ? sel ? `Día ${sel.day}: elige su tamaño y su papel. Mantén pulsado y arrastra para moverlo.`
-                : 'Mantén pulsado un regalo y arrástralo para moverlo. Tócalo para cambiar su tamaño o su papel.'
-              : cal.layout_mode === 'random' ? 'Toca «Aleatorio» otra vez para mezclar.' : 'Diseño a mano.'}
-          </Text>
-          {editing && sel && (
-            <>
-              <View style={st.row}>
-                {SIZES.map((z) => (
-                  <Chip key={z.label} label={z.label} active={sel.w === z.w && sel.h === z.h} onPress={() => updateSelected({ w: z.w, h: z.h })} />
-                ))}
+        </View>
+        <View style={st.row}>
+          <Button title="Compartir" icon="share" variant="gold" style={{ flex: 1, minWidth: 140 }} onPress={() => Share.share({
+            message: season.texts.shareMessage(cal.share_code),
+          })} />
+          <Button title="Vista previa" icon="gift" variant="ghost" style={{ flex: 1, minWidth: 140 }} onPress={() => {
+            if (scrolledRecently()) return;
+            go.push({ pathname: '/c/[id]', params: { id, theme: cal.theme ?? undefined, preview: '1' } });
+          }} />
+        </View>
+      </Glass>
+
+      {/* Personalizar: una sola fila plegada; al abrirla salen el nombre, las fechas, la temporada y el aviso */}
+      <Glass style={{ gap: 0, paddingVertical: 2 }}>
+        <Accordion first title="Personalizar" summary="Nombre y logo, fechas, temporada y tema">
+          <View style={{ borderTopWidth: 1, borderTopColor: c.glassLine, marginTop: -2 }}>
+        <Accordion first title="Nombre y logo" summary={`${cal.title}${cal.recipient_name ? ` · para ${cal.recipient_name}` : ''}${cal.logo_path ? ' · con logo' : ''}`}>
+        <View style={st.logoRow}>
+          <Pressable onPress={pickLogo} disabled={logoBusy} accessibilityRole="button"
+            accessibilityLabel={cal.logo_path ? 'Cambiar logo o imagen' : 'Añadir logo o imagen'}
+            style={({ pressed }) => [st.logoBox, !cal.logo_path && st.logoEmpty, pressed && { opacity: 0.8 }]}>
+            {logoBusy ? <ActivityIndicator color={c.goldLight} />
+              : logoPreview ? <Image source={{ uri: logoPreview }} style={{ width: '86%', height: '86%' }} contentFit="contain" />
+              : <Icon name="plus" size={26} />}
+          </Pressable>
+          <View style={{ flex: 1, gap: 6 }}>
+            <Text style={{ color: c.snow, fontSize: 16, fontWeight: '600' }}>Logo o imagen</Text>
+            <Text style={[s.muted, { fontSize: 13 }]}>Va encima del título. Mejor PNG sin fondo.</Text>
+            {cal.logo_path ? (
+              <View style={{ flexDirection: 'row', gap: 8, marginTop: 2 }}>
+                <Pressable onPress={pickLogo} style={st.smallBtn} accessibilityRole="button">
+                  <Icon name="edit" size={15} />
+                  <Text style={st.smallBtnText}>Cambiar</Text>
+                </Pressable>
+                <Pressable onPress={removeLogo} style={[st.smallBtn, { borderColor: 'rgba(255,156,143,0.45)' }]} accessibilityRole="button">
+                  <Icon name="close" size={14} color={c.danger} />
+                  <Text style={[st.smallBtnText, { color: c.danger }]}>Quitar</Text>
+                </Pressable>
               </View>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
-                {PAPERS.map((p, i) => (
-                  <Pressable key={p.name} onPress={() => updateSelected({ paper: i })} accessibilityLabel={`Papel ${p.name}`}
-                    style={[st.swatch, { backgroundColor: p.base, borderColor: sel.paper === i ? c.goldLight : 'transparent' }]}>
-                    <View style={{ width: 8, height: '100%', backgroundColor: p.ribbon }} />
-                    <View style={{ position: 'absolute', width: '100%', height: 8, backgroundColor: p.ribbon }} />
-                    <View style={[st.swatchDot, { backgroundColor: p.accent }]} />
-                  </Pressable>
-                ))}
-              </ScrollView>
-            </>
-          )}
-        </Glass>
+            ) : null}
+          </View>
+        </View>
+        <Field label="Título del calendario" value={titleDraft} onChangeText={setTitleDraft} placeholder={seasonOfTheme(cal.theme).texts.defaultTitle}
+          onBlur={saveNames} onSubmitEditing={saveNames} returnKeyType="done" maxLength={40} />
+        <Field label="Para quién" value={recipientDraft} onChangeText={setRecipientDraft} placeholder="Nombre (opcional)"
+          onBlur={saveNames} onSubmitEditing={saveNames} returnKeyType="done" maxLength={40} />
+        </Accordion>
+        <Accordion title="Fechas" summary={`${niceDate(cal.start_date)} al ${niceDate(endDate)} · ${total} días`}>
+        <DateRange start={cal.start_date} end={addDays(cal.start_date, cal.days - 1)}
+          onChange={(a, b) => persist({ start_date: a, days: span(a, b) })} />
+        {gifts.some((g) => g.day > cal.days) && (
+          <Text style={[s.muted, { fontSize: 13, color: c.danger }]}>
+            Hay regalos en días que quedaron fuera. Se conservan y vuelven si alargas el calendario.
+          </Text>
+        )}
+        </Accordion>
+        <Accordion title="Temporada y tema" summary={`${season.label} · ${themeOf(cal.theme).label}`}>
+          <ThemePicker value={themeOf(cal.theme).id} onChange={chooseTheme} />
+        </Accordion>
+        <Accordion title="Aviso diario" summary="Prueba la notificación que recibe quien abre el calendario">
+          <Button title={testMsg || 'Probar notificación'} icon="sparkle" variant="ghost" onPress={async () => {
+            const r = await sendTestReminder(id, cal.title, 1);
+            setTestMsg(r === 'ok' ? 'Llega en 5 s (bloquea el teléfono)' : r === 'denied' ? 'Activa las notificaciones en Ajustes' : 'Solo funciona en el teléfono');
+            setTimeout(() => setTestMsg(''), 6000);
+          }} />
+        </Accordion>
+          </View>
+        </Accordion>
+      </Glass>
+
+      <View style={[st.row, { alignItems: 'center', justifyContent: 'space-between' }]}>
+        <View style={st.row}>
+          <Chip icon="dice" label="Aleatorio" active={cal.layout_mode === 'random'}
+            onPress={() => persist({ layout_mode: 'random', layout_seed: Math.floor(Math.random() * 1e6) })} />
+          <Chip icon="sort" label="Por día" onPress={sortByDay} />
+        </View>
+        <Text style={[s.muted, { fontSize: 13 }]}>Mantén pulsado para mover</Text>
       </View>
 
-      <GiftMosaic specs={specs} stateOf={stateOf} onPress={onTile} selectedDay={editing ? selected : null}
-        draggable={editing} onMove={move} hintOf={(d) => (byDay.has(d) ? 'con regalo' : 'vacío')} />
-      {!editing && <Text style={[s.muted, { textAlign: 'center' }]}>Toca un regalo para añadir o editar su contenido.</Text>}
+      <GiftMosaic specs={specs} stateOf={stateOf} onPress={onTile}
+        draggable onMove={move} hintOf={(d) => (byDay.has(d) ? 'con regalo' : 'vacío')} />
+
     </NightScreen>
   );
 }
 
 const st = StyleSheet.create({
-  top: { flexDirection: 'row', flexWrap: 'wrap', gap: 16 },
+  logoRow: { flexDirection: 'row', alignItems: 'center', gap: 14 },
+  logoBox: {
+    width: 84, height: 84, borderRadius: 16, alignItems: 'center', justifyContent: 'center', overflow: 'hidden',
+    backgroundColor: 'rgba(255,255,255,0.06)', borderWidth: 1, borderColor: c.glassLine,
+  },
+  logoEmpty: { borderStyle: 'dashed', borderColor: 'rgba(242,198,109,0.5)', backgroundColor: 'rgba(242,198,109,0.06)' },
+  smallBtn: {
+    flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6, paddingHorizontal: 12,
+    borderRadius: 999, borderWidth: 1, borderColor: c.glassLine, backgroundColor: c.glass,
+  },
+  smallBtnText: { color: c.goldLight, fontWeight: '600', fontSize: 13 },
+  codeRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   swatch: { width: 46, height: 46, borderRadius: 8, borderWidth: 3, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   swatchDot: { position: 'absolute', top: 6, left: 6, width: 8, height: 8, borderRadius: 4 },

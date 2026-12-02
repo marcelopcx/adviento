@@ -1,14 +1,17 @@
+import { scrolledRecently } from '@/lib/scrollGuard';
 import {
-  BlurMask, Canvas, Group, RoundedRect, Rect, Shader, rect, rrect,
+  BlurMask, Canvas, Group, Path, RoundedRect, Rect, Shader, Skia, rect, rrect,
 } from '@shopify/react-native-skia';
 import * as Haptics from 'expo-haptics';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { GestureDetector, useExclusiveGestures, usePanGesture, useTapGesture } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
-import { COLS, PAPERS, hexToRgb, pack, type PlacedTile, type TileSpec } from '@/lib/mosaic';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withRepeat, withSpring, withTiming } from 'react-native-reanimated';
+import { COLS, hexToRgb, pack, type PlacedTile, type TileSpec } from '@/lib/mosaic';
+import { heartSvgPath } from '@/lib/heart';
+import { appSeason, type Season } from '@/lib/seasons';
 import { giftShader } from '@/lib/shaders';
-import { font } from '@/lib/theme';
+import { useFont, useSeason } from '@/lib/themes';
 
 export type TileState = 'locked' | 'ready' | 'opened' | 'empty' | 'filled';
 
@@ -19,40 +22,61 @@ const RADIUS = 6;
 export type GiftMode = 0 | 1 | 2 | 3;
 
 /** Un regalo dibujado con el shader. Se usa dentro de un <Canvas>. */
-export function GiftSk({ x = 0, y = 0, w, h, paper, day, state = 'filled', selected, glow = true, mode, shadow = true }: {
+export function GiftSk({ x = 0, y = 0, w, h, paper, day, state = 'filled', selected, glow = true, mode, shadow = true, season = appSeason, shape }: {
   x?: number; y?: number; w: number; h: number; paper: number; day: number; state?: TileState;
   selected?: boolean; glow?: boolean; mode?: GiftMode; shadow?: boolean;
+  /** `heart`: regalo en forma de corazón (cuadrado; el borde lo recorta el shader). */
+  shape?: 'heart';
+  /** La temporada manda en los papeles, la capa de nieve y la escarcha. Dentro de un Canvas no llega el contexto: se pasa aquí. */
+  season?: Season;
 }) {
-  const p = PAPERS[paper % PAPERS.length];
+  const p = season.papers[paper % season.papers.length];
   const m: GiftMode = mode ?? (state === 'opened' ? 3 : 0);
-  const frost = state === 'locked' && m === 0 ? 1 : 0;
+  const frost = state === 'locked' && m === 0 ? season.gift.frost : 0;
   const opened = state === 'empty' ? 0.85 : 0;
-  const snow = 0.55 + 0.45 * (((day * 7) % 5) / 4);
+  // Nieve solo en los que aún esperan; los disponibles y abiertos se ven limpios
+  const isHeart = shape === 'heart';
+  // Solo se crea al cambiar el tamaño o la forma (no en cada fotograma), así que no hace falta liberarlo a mano
+  const heartPath = useMemo(() => (isHeart ? Skia.Path.MakeFromSVGString(heartSvgPath(w, h)) : null), [isHeart, w, h]);
+  const snow = isHeart || state === 'ready' || state === 'opened' ? 0 : season.gift.cap * (0.55 + 0.45 * (((day * 7) % 5) / 4));
   // Uniformes fijos: el regalo se dibuja una vez y no se recalcula en cada fotograma
   const uniforms = useMemo(() => ({
     size: [w, h], base: hexToRgb(p.base), accent: hexToRgb(p.accent), ribbon: hexToRgb(p.ribbon),
     pattern: p.pattern, seed: day * 1.7, time: 0, frost, opened, snow, mode: m,
-  }), [w, h, p, day, frost, opened, snow, m]);
+    capColor: season.gift.capColor, iceColor: season.gift.frostColor, heart: isHeart ? 1 : 0,
+  }), [w, h, p, day, frost, opened, snow, m, season, isHeart]);
   const radius = m === 1 || m === 2 ? 2 : RADIUS;
 
   return (
     <Group transform={[{ translateX: x }, { translateY: y }]}>
-      {state === 'ready' && glow && m === 0 && (
+      {state === 'ready' && glow && m === 0 && heartPath && (
+        <Path path={heartPath} color="#FFCF6B" opacity={0.75}>
+          <BlurMask blur={12} style="normal" />
+        </Path>
+      )}
+      {state === 'ready' && glow && m === 0 && !heartPath && (
         <RoundedRect x={-3} y={-3} width={w + 6} height={h + 6} r={RADIUS + 3} color="#FFCF6B" opacity={0.75}>
           <BlurMask blur={12} style="normal" />
         </RoundedRect>
       )}
-      {shadow && m !== 2 && (
-        <RoundedRect x={1} y={5} width={w} height={h} r={radius} color="rgba(0,0,0,0.6)">
-          <BlurMask blur={6} style="normal" />
-        </RoundedRect>
+      {shadow && m !== 2 && heartPath && (
+        <Group transform={[{ translateY: 3 }]}>
+          <Path path={heartPath} color="rgba(0,0,0,0.3)" />
+        </Group>
       )}
-      <Group clip={rrect(rect(0, 0, w, h), radius, radius)}>
+      {shadow && m !== 2 && !heartPath && (
+        <>
+          <RoundedRect x={-1} y={3} width={w + 2} height={h + 4} r={radius + 2} color="rgba(0,0,0,0.22)" />
+          <RoundedRect x={0.5} y={2} width={w} height={h + 2} r={radius} color="rgba(0,0,0,0.35)" />
+        </>
+      )}
+      <Group clip={heartPath ? undefined : rrect(rect(0, 0, w, h), radius, radius)}>
         <Rect x={0} y={0} width={w} height={h}>
           <Shader source={giftShader()} uniforms={uniforms} />
         </Rect>
       </Group>
-      {selected && (
+      {selected && heartPath && <Path path={heartPath} color="#FFD27A" style="stroke" strokeWidth={3} />}
+      {selected && !heartPath && (
         <RoundedRect x={-2} y={-2} width={w + 4} height={h + 4} r={RADIUS + 2} color="#FFD27A" style="stroke" strokeWidth={3} />
       )}
     </Group>
@@ -61,6 +85,7 @@ export function GiftSk({ x = 0, y = 0, w, h, paper, day, state = 'filled', selec
 
 /** La etiqueta de papel con el número del día, atada junto al moño (o en la esquina si la caja está abierta). */
 function Tag({ day, w, h, state }: { day: number; w: number; h: number; state: TileState }) {
+  const font = useFont();
   const minS = Math.min(w, h);
   const bw = Math.max(12, Math.min(44, minS * 0.2));
   const fs = Math.max(15, Math.min(30, minS * 0.24));
@@ -84,6 +109,7 @@ function DraggableTile({ t, g, state, draggable, onPress, onDragStart, onDrop, l
   t: PlacedTile; g: Geo; state: TileState; draggable: boolean; label: string;
   onPress: (day: number) => void; onDragStart: (day: number) => void; onDrop: (day: number, x: number, y: number) => void;
 }) {
+  const season = useSeason();
   const tx = useSharedValue(0);
   const ty = useSharedValue(0);
   const lifted = useSharedValue(0);
@@ -108,7 +134,8 @@ function DraggableTile({ t, g, state, draggable, onPress, onDragStart, onDrop, l
       setDragging(false);
     },
   });
-  const tap = useTapGesture({ runOnJS: true, onActivate: () => onPress(t.day) });
+  // Un toque solo cuenta si es corto, casi sin mover el dedo y sin estar desplazando la pantalla
+  const tap = useTapGesture({ runOnJS: true, maxDistance: 8, maxDuration: 300, onActivate: () => { if (!scrolledRecently()) onPress(t.day); } });
   const gesture = useExclusiveGestures(pan, tap);
 
   const style = useAnimatedStyle(() => ({
@@ -122,13 +149,26 @@ function DraggableTile({ t, g, state, draggable, onPress, onDragStart, onDrop, l
         style={[{ position: 'absolute', left: g.left, top: g.top, width: g.w, height: g.h }, style]}>
         {dragging && (
           <Canvas style={{ position: 'absolute', left: -8, top: -8, width: g.w + 16, height: g.h + 24 }}>
-            <GiftSk x={8} y={8} w={g.w} h={g.h} paper={t.paper} day={t.day} state={state} selected />
+            <GiftSk x={8} y={8} w={g.w} h={g.h} paper={t.paper} day={t.day} state={state} selected season={season} shape={t.shape} />
           </Canvas>
         )}
         <Tag day={t.day} w={g.w} h={g.h} state={state} />
       </Animated.View>
     </GestureDetector>
   );
+}
+
+/** Brillo dorado que late en los regalos que ya se pueden abrir (más intenso al pasar el ratón). */
+function ReadyGlow({ hovered, delay }: { hovered: boolean; delay: number }) {
+  const pulse = useSharedValue(0);
+  useEffect(() => {
+    pulse.value = withDelay(delay, withRepeat(withTiming(1, { duration: 1300, easing: Easing.inOut(Easing.sin) }), -1, true));
+  }, [pulse, delay]);
+  const style = useAnimatedStyle(() => ({
+    opacity: hovered ? 1 : 0.35 + 0.55 * pulse.value,
+    transform: [{ scale: hovered ? 1.04 : 1 + 0.015 * pulse.value }],
+  }));
+  return <Animated.View pointerEvents="none" style={[st.readyGlow, style]} />;
 }
 
 export function GiftMosaic({ specs, stateOf, onPress, selectedDay, hintOf, draggable = false, onMove }: {
@@ -141,6 +181,7 @@ export function GiftMosaic({ specs, stateOf, onPress, selectedDay, hintOf, dragg
   /** Mueve el regalo `from` a la posición que ocupa `to`. */
   onMove?: (from: number, to: number) => void;
 }) {
+  const season = useSeason();
   const [width, setWidth] = useState(0);
   const [dragDay, setDragDay] = useState<number | null>(null);
   const { tiles, rows } = useMemo(() => pack(specs), [specs]);
@@ -175,8 +216,8 @@ export function GiftMosaic({ specs, stateOf, onPress, selectedDay, hintOf, dragg
                   return <RoundedRect key={t.day} x={g.left} y={g.top} width={g.w} height={g.h} r={RADIUS}
                     color="rgba(242,198,109,0.5)" style="stroke" strokeWidth={2} />;
                 }
-                return <GiftSk key={`${t.day}-${t.paper}-${g.w}-${g.h}`} x={g.left} y={g.top} w={g.w} h={g.h} paper={t.paper} day={t.day}
-                  state={stateOf(t.day)} selected={selectedDay === t.day} />;
+                return <GiftSk key={`${t.day}-${t.paper}-${g.w}-${g.h}-${t.shape ?? ''}`} x={g.left} y={g.top} w={g.w} h={g.h} paper={t.paper} day={t.day}
+                  state={stateOf(t.day)} selected={selectedDay === t.day} glow={t.shape === 'heart'} season={season} shape={t.shape} />;
               })}
             </Canvas>
           </View>
@@ -188,10 +229,15 @@ export function GiftMosaic({ specs, stateOf, onPress, selectedDay, hintOf, dragg
               <DraggableTile key={t.day} t={t} g={g} state={state} draggable label={label}
                 onPress={onPress} onDragStart={setDragDay} onDrop={drop} />
             ) : (
-              <Pressable key={t.day} onPress={() => onPress(t.day)} accessibilityRole="button" accessibilityLabel={label}
+              <Pressable key={t.day} onPress={() => { if (!scrolledRecently()) onPress(t.day); }} accessibilityRole="button" accessibilityLabel={label}
                 style={({ pressed }) => [{ position: 'absolute', left: g.left, top: g.top, width: g.w, height: g.h },
-                  pressed && { transform: [{ scale: 0.96 }] }]}>
-                <Tag day={t.day} w={g.w} h={g.h} state={state} />
+                  state === 'ready' && st.readyCursor, pressed && { transform: [{ scale: 0.96 }] }]}>
+                {({ hovered }: { pressed: boolean; hovered?: boolean }) => (
+                  <>
+                    {state === 'ready' && t.shape !== 'heart' && <ReadyGlow hovered={!!hovered} delay={(t.day * 370) % 1400} />}
+                    <Tag day={t.day} w={g.w} h={g.h} state={state} />
+                  </>
+                )}
               </Pressable>
             );
           })}
@@ -202,6 +248,11 @@ export function GiftMosaic({ specs, stateOf, onPress, selectedDay, hintOf, dragg
 }
 
 const st = StyleSheet.create({
+  readyCursor: { cursor: 'pointer' } as object,
+  readyGlow: {
+    position: 'absolute', top: -3, left: -3, right: -3, bottom: -3, borderRadius: 14, borderWidth: 2.5, borderColor: '#F2C66D',
+    shadowColor: '#F2C66D', shadowOpacity: 0.9, shadowRadius: 12, shadowOffset: { width: 0, height: 0 },
+  },
   tag: {
     position: 'absolute', backgroundColor: '#F7EFDD', paddingLeft: 13, paddingRight: 8, paddingVertical: 1,
     borderRadius: 4, borderTopLeftRadius: 10, borderBottomLeftRadius: 10, alignItems: 'center', flexDirection: 'row', gap: 4,

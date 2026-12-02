@@ -1,8 +1,11 @@
+import { themeOf, type Paper } from './seasons';
+
 // Mosaico de regalos: tamaños, papeles y colocación en una cuadrícula de COLS columnas.
 
 export const COLS = 4;
 
-export type TileSpec = { day: number; w: number; h: number; paper: number };
+/** `shape: 'heart'`: regalo en forma de corazón (cuadrado: 1×1 o 2×2). Si para llenar la cuadrícula hay que estirarlo, se muestra como un regalo normal. */
+export type TileSpec = { day: number; w: number; h: number; paper: number; shape?: 'heart' };
 export type PlacedTile = TileSpec & { x: number; y: number };
 
 export const SIZES: { w: number; h: number; label: string }[] = [
@@ -12,19 +15,7 @@ export const SIZES: { w: number; h: number; label: string }[] = [
   { w: 2, h: 2, label: '2×2' },
 ];
 
-/** Papeles de regalo. pattern: 0 rayas, 1 lunares, 2 escocés, 3 foil, 4 copos, 5 kraft */
-export type Paper = { name: string; base: string; accent: string; ribbon: string; pattern: number };
-export const PAPERS: Paper[] = [
-  { name: 'Rayas rojas', base: '#B3121D', accent: '#F3E9D8', ribbon: '#D6A73C', pattern: 0 },
-  { name: 'Lunares verdes', base: '#1D5233', accent: '#EFE6D2', ribbon: '#C3141E', pattern: 1 },
-  { name: 'Escocés', base: '#9E1620', accent: '#173F2A', ribbon: '#F1E7D2', pattern: 2 },
-  { name: 'Foil dorado', base: '#C9973A', accent: '#F7DE96', ribbon: '#A3131B', pattern: 3 },
-  { name: 'Noche nevada', base: '#18294A', accent: '#DDE7F2', ribbon: '#C8CED6', pattern: 4 },
-  { name: 'Kraft', base: '#A8794B', accent: '#7B5531', ribbon: '#EDE2CC', pattern: 5 },
-  { name: 'Foil plateado', base: '#A9B1BA', accent: '#F2F5F8', ribbon: '#1F5A37', pattern: 3 },
-  { name: 'Bastón de caramelo', base: '#F2ECE1', accent: '#C0151F', ribbon: '#1F5A37', pattern: 0 },
-  { name: 'Lunares rojos', base: '#8E1019', accent: '#E9C46A', ribbon: '#F2ECE1', pattern: 1 },
-];
+export type { Paper };
 
 /** Generador pseudoaleatorio con semilla (mulberry32): el mismo calendario siempre se ve igual. */
 export function rng(seed: number) {
@@ -39,7 +30,7 @@ export function rng(seed: number) {
 }
 
 /** Diseño aleatorio: mezcla el orden de los días, elige tamaños y papeles. */
-export function randomLayout(days: number, seed: number): TileSpec[] {
+export function randomLayout(days: number, seed: number, papers: number[], hearts = false): TileSpec[] {
   const r = rng(seed);
   const order = Array.from({ length: days }, (_, i) => i + 1);
   for (let i = order.length - 1; i > 0; i--) {
@@ -52,20 +43,23 @@ export function randomLayout(days: number, seed: number): TileSpec[] {
     // Mayoría 1×1, algunos rectangulares y pocos grandes; el 24 suele ser grande
     const size = day === days && r() < 0.7 ? SIZES[3]
       : roll < 0.55 ? SIZES[0] : roll < 0.73 ? SIZES[1] : roll < 0.9 ? SIZES[2] : SIZES[3];
-    let paper = Math.floor(r() * PAPERS.length);
-    while (recent.includes(paper)) paper = (paper + 1) % PAPERS.length;
+    let k = Math.floor(r() * papers.length);
+    for (let tries = 0; tries < papers.length && recent.includes(papers[k]); tries++) k = (k + 1) % papers.length;
+    const paper = papers[k];
     recent.push(paper);
     if (recent.length > 3) recent.shift();
-    return { day, w: size.w, h: size.h, paper };
+    // Solo se consulta el azar si la temporada tiene corazones: los diseños de las demás no cambian
+    const heart = hearts && size.w === size.h && r() < 0.4;
+    return heart ? { day, w: size.w, h: size.h, paper, shape: 'heart' as const } : { day, w: size.w, h: size.h, paper };
   });
 }
 
 /**
  * Coloca las casillas en orden, cada una en el primer hueco donde quepa
  * (de arriba abajo y de izquierda a derecha). Así los huecos los rellenan casillas pequeñas.
- * Al final, estira las casillas de la última fila para no dejar huecos a la derecha.
+ * Después estira las casillas hacia la derecha y hacia abajo para no dejar espacios.
  */
-export function pack(specs: TileSpec[]): { tiles: PlacedTile[]; rows: number } {
+function packOnce(specs: TileSpec[]): { tiles: PlacedTile[]; rows: number; holes: [number, number][] } {
   const grid: boolean[][] = [];
   const free = (x: number, y: number) => !grid[y]?.[x];
   const fits = (x: number, y: number, w: number, h: number) => {
@@ -115,18 +109,49 @@ export function pack(specs: TileSpec[]): { tiles: PlacedTile[]; rows: number } {
       t.h++;
     }
   }
-  return { tiles, rows };
+  const holes: [number, number][] = [];
+  for (let y = 0; y < rows; y++) for (let x = 0; x < COLS; x++) if (free(x, y)) holes.push([x, y]);
+  return { tiles, rows, holes };
+}
+
+/**
+ * Igual que `packOnce`, pero sin dejar nunca un espacio vacío: si queda un hueco que ninguna casilla puede
+ * ocupar, se encoge a 1×1 la casilla más grande de las que lo rodean y se vuelve a empezar. Es determinista,
+ * así que el mismo calendario siempre se ve igual; con todas en 1×1 siempre queda lleno.
+ */
+export function pack(specs: TileSpec[]): { tiles: PlacedTile[]; rows: number } {
+  const { tiles, rows } = packFilled(specs);
+  // Un corazón estirado queda deforme: si no pudo seguir siendo cuadrado, se muestra como un regalo normal
+  return { tiles: tiles.map((t) => (t.shape === 'heart' && t.w !== t.h ? { ...t, shape: undefined } : t)), rows };
+}
+
+function packFilled(specs: TileSpec[]): { tiles: PlacedTile[]; rows: number } {
+  let work = specs;
+  for (let guard = 0; guard <= specs.length; guard++) {
+    const { tiles, rows, holes } = packOnce(work);
+    if (!holes.length) return { tiles, rows };
+    const [hx, hy] = holes[0];
+    const around = tiles.filter((t) =>
+      [[hx - 1, hy], [hx + 1, hy], [hx, hy - 1], [hx, hy + 1]].some(([x, y]) => x >= t.x && x < t.x + t.w && y >= t.y && y < t.y + t.h));
+    const biggest = (list: PlacedTile[]) => list.filter((t) => t.w * t.h > 1).sort((a, b) => b.w * b.h - a.w * a.h)[0];
+    const victim = biggest(around) ?? biggest(tiles);
+    if (!victim) return { tiles, rows };
+    work = work.map((t) => (t.day === victim.day ? { ...t, w: 1, h: 1 } : t));
+  }
+  return packOnce(work);
 }
 
 /** El diseño efectivo de un calendario. */
-export function layoutFor(cal: { days: number; layout_mode: 'random' | 'manual'; layout_seed: number; layout: TileSpec[] | null }): TileSpec[] {
+export function layoutFor(cal: { days: number; layout_mode: 'random' | 'manual'; layout_seed: number; layout: TileSpec[] | null; theme?: string | null }): TileSpec[] {
+  const theme = themeOf(cal.theme);
+  const papers = theme.papers, hearts = !!theme.season.gift.hearts;
   if (cal.layout_mode === 'manual' && cal.layout?.length) {
     // Asegurar que estén todos los días (por si cambió el número de días)
     const have = new Set(cal.layout.map((t) => t.day));
-    const extra = randomLayout(cal.days, cal.layout_seed).filter((t) => !have.has(t.day));
+    const extra = randomLayout(cal.days, cal.layout_seed, papers, hearts).filter((t) => !have.has(t.day));
     return [...cal.layout.filter((t) => t.day <= cal.days), ...extra];
   }
-  return randomLayout(cal.days, cal.layout_seed);
+  return randomLayout(cal.days, cal.layout_seed, papers, hearts);
 }
 
 export function hexToRgb(hex: string): [number, number, number] {

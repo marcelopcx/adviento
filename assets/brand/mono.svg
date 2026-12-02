@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs><mask id="m">
+    <rect x="232" y="232" width="560" height="560" rx="112" fill="#fff"/>
+    <rect x="482" y="200" width="60" height="640" fill="#000"/><rect x="200" y="482" width="640" height="60" fill="#000"/>
+    <rect x="560" y="250" width="214" height="214" rx="26" fill="#000"/>
+    <path d="M512,340 Q530,494 684,512 Q530,530 512,684 Q494,530 340,512 Q494,494 512,340 Z" fill="#000"/>
+  </mask></defs>
+  <rect width="1024" height="1024" fill="#fff" mask="url(#m)"/>
+  <path d="M512,380 Q524,500 644,512 Q524,524 512,644 Q500,524 380,512 Q500,500 512,380 Z" fill="#fff"/>
+</svg>

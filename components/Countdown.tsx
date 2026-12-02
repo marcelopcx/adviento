@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { c, font } from '@/lib/theme';
+import { c, panelTint } from '@/lib/theme';
+import { useFont, useTheme } from '@/lib/themes';
 
 function parts(ms: number) {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -9,6 +10,9 @@ function parts(ms: number) {
 
 /** Cuenta regresiva en vivo hasta `target`. Llama a `onDone` al llegar a cero. */
 export function Countdown({ target, label, onDone }: { target: string; label: string; onDone?: () => void }) {
+  const theme = useTheme();
+  const { accent } = theme;
+  const font = useFont();
   const end = new Date(target).getTime();
   const [now, setNow] = useState(() => Date.now());
   const fired = useRef(false);
@@ -33,9 +37,9 @@ export function Countdown({ target, label, onDone }: { target: string; label: st
       <View style={st.row}>
         {shown.map(([v, u], i) => (
           <View key={u} style={st.row}>
-            {i > 0 && <Text style={st.colon}>:</Text>}
-            <View style={st.box}>
-              <Text style={st.num}>{String(v).padStart(2, '0')}</Text>
+            {i > 0 && <Text style={[st.colon, { color: accent, fontFamily: font.display }]}>:</Text>}
+            <View style={[st.box, { borderColor: accent + '59', backgroundColor: panelTint(theme, 0.78) }]}>
+              <Text style={[st.num, { color: accent, fontFamily: font.display }]}>{String(v).padStart(2, '0')}</Text>
               <Text style={st.unit}>{u}</Text>
             </View>
           </View>
@@ -53,7 +57,7 @@ const st = StyleSheet.create({
     minWidth: 62, paddingVertical: 8, paddingHorizontal: 6, borderRadius: 14, alignItems: 'center',
     backgroundColor: 'rgba(6,22,15,0.78)', borderWidth: 1, borderColor: 'rgba(242,198,109,0.35)',
   },
-  num: { fontFamily: font.display, fontSize: 32, lineHeight: 38, color: c.goldLight, fontVariant: ['tabular-nums'] },
+  num: { fontSize: 32, lineHeight: 38, color: c.goldLight, fontVariant: ['tabular-nums'] },
   unit: { fontSize: 11, color: c.snowMuted, textTransform: 'uppercase', letterSpacing: 1 },
-  colon: { fontFamily: font.display, fontSize: 26, color: c.goldLight, opacity: 0.6 },
+  colon: { fontSize: 26, color: c.goldLight, opacity: 0.6 },
 });

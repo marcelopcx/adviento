@@ -53,6 +53,9 @@ uniform float frost;
 uniform float opened;
 uniform float snow;
 uniform float mode;
+uniform float3 capColor;
+uniform float3 iceColor;
+uniform float heart;
 ${NOISE}
 
 float ellipseDist(float2 p, float2 c, float2 r, float ang) {
@@ -71,6 +74,15 @@ float3 satin(float3 c, float t, float along) {
   float stri = 0.96 + 0.04 * sin(t * 40.0) + 0.03 * noise(float2(t * 8.0, along * 0.05));
   float edge = smoothstep(0.82, 1.0, abs(t));
   return c * sheen * stri * (1.0 - 0.35 * edge);
+}
+
+// Distancia a un corazón de ancho aprox. 1 (y hacia arriba, de 0 a 1)
+float sdHeart(float2 p) {
+  p.x = abs(p.x);
+  if (p.y + p.x > 1.0) return length(p - float2(0.25, 0.75)) - sqrt(2.0) / 4.0;
+  float2 a = p - float2(0.0, 1.0);
+  float2 b = p - 0.5 * max(p.x + p.y, 0.0);
+  return sqrt(min(dot(a, a), dot(b, b))) * sign(p.x - p.y);
 }
 
 float3 paperAt(float2 p) {
@@ -108,10 +120,23 @@ float3 paperAt(float2 p) {
     float flake = max(arms * (1.0 - smoothstep(0.2, 0.24, r)), 1.0 - smoothstep(0.035, 0.05, r));
     float dots = 1.0 - smoothstep(0.0, 0.06, length(fract(g * 2.0 + 0.25) - 0.5));
     col = mix(base, accent, max(flake, dots * 0.5 * step(0.6, hash(floor(g * 2.0)))));
-  } else {
+  } else if (pattern < 5.5) {
     float fib = fbm(q * float2(0.05, 0.6));
     col = base * (0.86 + 0.24 * fib);
     col = mix(col, accent, step(0.985, hash(floor(q / 1.5))) * 0.8);
+  } else if (pattern < 6.5) {
+    // Corazones en hileras alternas
+    float2 g = q / 24.0;
+    g.x += 0.5 * step(1.0, mod(floor(g.y), 2.0));
+    float2 f = fract(g) - 0.5;
+    float d = sdHeart(float2(f.x * 1.9, -f.y * 1.9 + 0.55));
+    col = mix(base, accent, 1.0 - smoothstep(-0.02, 0.04, d));
+  } else {
+    // Rombos con un fino filete
+    float2 f = fract(q / 30.0) - 0.5;
+    float dm = abs(f.x) + abs(f.y);
+    col = mix(base, accent, 0.55 * (1.0 - smoothstep(0.26, 0.29, dm)));
+    col = mix(col, accent, 0.85 * (1.0 - smoothstep(0.0, 0.025, abs(dm - 0.43))));
   }
   col *= 0.95 + 0.07 * noise(p * 0.9);
   col *= 0.9 + 0.17 * fbm(p * 0.012 + seed);
@@ -124,7 +149,7 @@ float snowCap(float2 p, float minS, float top) {
   return 1.0 - smoothstep(top + hs - 1.5, top + hs + 0.5, p.y);
 }
 float3 snowCol(float2 p) {
-  return float3(0.95, 0.97, 1.0) * (0.88 + 0.12 * noise(p * 0.35));
+  return capColor * (0.88 + 0.12 * noise(p * 0.35));
 }
 
 // Moño visto de frente (para la tapa): devuelve color y cobertura en .a
@@ -151,6 +176,16 @@ half4 main(float2 p) {
   float2 c = size * 0.5;
   float rw = clamp(minS * 0.14, 7.0, 22.0);
   float e = min(min(p.x, size.x - p.x), min(p.y, size.y - p.y));
+  // Regalo en forma de corazón: el borde es el del corazón (misma forma que lib/heart.ts)
+  float mask = 1.0;
+  if (heart > 0.5) {
+    float2 hp = float2((p.x / size.x - 0.5) * 1.2804, (1.0 - p.y / size.y) * 1.1698 - 0.0331);
+    float d = sdHeart(hp);
+    float pxk = min(size.x / 1.2804, size.y / 1.1698);
+    e = max(0.0, -d * pxk);
+    mask = 1.0 - smoothstep(-0.7, 0.7, d * pxk);
+    if (mask <= 0.0) return half4(0.0);
+  }
 
   // ===== Modo 2: tapa vista de frente, con el moño encima (con transparencia) =====
   if (mode > 1.5 && mode < 2.5) {
@@ -215,19 +250,30 @@ half4 main(float2 p) {
     // ===== Modo 3: caja abierta vista desde arriba =====
     float b = clamp(minS * 0.1, 5.0, 14.0);
     float depth = clamp(minS * 0.16, 7.0, 24.0);
+    // Corazón: borde y paredes más finos, para que el interior siga la silueta
+    if (heart > 0.5) { b = clamp(minS * 0.05, 3.0, 7.0); depth = clamp(minS * 0.08, 4.0, 11.0); }
     if (e > b) {
       float ei = e - b;
       // Paredes interiores de cartón, iluminadas desde arriba a la izquierda
       float3 card = float3(0.78, 0.62, 0.45) * (0.95 + 0.1 * noise(p * 0.5));
       float wallLight = (p.y - b < ei + 0.5) ? 1.0 : ((p.x - b < ei + 0.5) ? 0.8 : ((size.x - p.x - b < ei + 0.5) ? 0.55 : 0.45));
+      if (heart > 0.5) wallLight = 0.62 + 0.38 * (1.0 - uv.y);
       col = card * wallLight * (0.7 + 0.3 * (ei / depth));
       // Papel de seda arrugado que asoma (con borde irregular)
       float edgeN = depth * (0.35 + 0.9 * noise(p * 0.07 + seed));
+      // Corazones y cajas muy alargadas: borde limpio y simétrico (el irregular se leía como una mancha)
+      if (heart > 0.5 || max(size.x, size.y) > 1.7 * min(size.x, size.y)) edgeN = depth * 0.7;
       if (ei > edgeN) {
         float folds = fbm(p * 0.045 + seed);
         float ridge = 1.0 - abs(fbm(p * 0.09 + seed * 3.0) * 2.0 - 1.0);
         float3 tissue = mix(float3(1.0, 0.97, 0.93), ribbon, 0.22);
         float shade = 0.8 + 0.22 * folds + 0.18 * pow(ridge, 2.0);
+        if (max(size.x, size.y) > 1.7 * min(size.x, size.y) && heart < 0.5) { shade = 0.9 + 0.1 * folds - 0.06 * ridge; }
+        if (heart > 0.5) {
+          // Papel de seda rosado y liso, con un pliegue suave (nada de manchas claras)
+          tissue = mix(float3(1.0, 0.9, 0.93), accent, 0.35);
+          shade = 0.9 + 0.1 * folds - 0.06 * ridge;
+        }
         shade *= 0.7 + 0.3 * smoothstep(0.0, depth * 0.6, ei - edgeN);
         col = tissue * shade;
         // Confeti dorado
@@ -255,25 +301,33 @@ half4 main(float2 p) {
     float fr = fbm(p * 0.07 + seed);
     float ridge = 1.0 - abs(fbm(p * 0.05 + 7.0) * 2.0 - 1.0);
     float m = (1.0 - smoothstep(0.0, minS * 0.2, e - (fr - 0.35) * minS * 0.22)) * frost;
-    float3 ice = float3(0.86, 0.93, 1.0) * (0.88 + 0.2 * pow(ridge, 3.0));
+    float3 ice = iceColor * (0.88 + 0.2 * pow(ridge, 3.0));
     col = mix(col, ice, clamp(m * 0.85, 0.0, 0.85));
-    col = mix(col, float3(0.8, 0.88, 0.96), 0.12 * frost);
+    col = mix(col, iceColor * 0.94, 0.12 * frost);
     col += step(0.995, hash(floor(p / 2.0) + 11.0)) * m * 0.7;
   }
-  return half4(half3(col), 1.0);
+  return half4(half3(col * mask), mask);
 }
 `);
 
-/** Fondo: noche verde profunda, luces de navidad desenfocadas y escarcha en las esquinas. */
+/** Fondo: degradado nocturno, luces desenfocadas y escarcha en las esquinas. */
 export const backdropShader = make(`
 uniform float2 size;
 uniform float time;
+uniform float3 top;
+uniform float3 bottom;
+uniform float3 glowTint;
+uniform float3 lightA;
+uniform float3 lightB;
+uniform float3 lightC;
+uniform float frost;
+uniform float3 frostColor;
 ${NOISE}
 
 half4 main(float2 p) {
   float2 uv = p / size;
-  float3 col = mix(float3(0.05, 0.16, 0.11), float3(0.015, 0.05, 0.04), uv.y);
-  col += float3(0.10, 0.06, 0.02) * (1.0 - smoothstep(0.0, 0.9, length(uv - float2(0.5, 0.05))));
+  float3 col = mix(top, bottom, uv.y);
+  col += glowTint * (1.0 - smoothstep(0.0, 0.9, length(uv - float2(0.5, 0.05))));
 
   // Luces de bokeh
   for (int i = 0; i < 14; i++) {
@@ -285,7 +339,7 @@ half4 main(float2 p) {
     float disk = (1.0 - smoothstep(r * 0.82, r, d)) * (0.75 + 0.25 * smoothstep(r * 0.5, r * 0.95, d));
     float tw = 0.55 + 0.45 * sin(time * (0.6 + hash(float2(fi, 4.0))) + fi * 2.0);
     float k = hash(float2(fi, 5.0));
-    float3 lc = k < 0.5 ? float3(1.0, 0.72, 0.3) : (k < 0.75 ? float3(1.0, 0.3, 0.25) : float3(0.5, 0.9, 0.55));
+    float3 lc = k < 0.5 ? lightA : (k < 0.75 ? lightB : lightC);
     col += lc * disk * tw * 0.09;
   }
 
@@ -299,7 +353,7 @@ half4 main(float2 p) {
     float fr = fbm(p * 0.045);
     float ridge = 1.0 - abs(fbm(p * 0.03 + 3.0) * 2.0 - 1.0);
     float m = smoothstep(0.45, 1.0, corner + (fr - 0.5) * 0.6);
-    col = mix(col, float3(0.8, 0.89, 0.98) * (0.75 + 0.3 * pow(ridge, 6.0)), m * 0.55);
+    col = mix(col, frostColor * (0.75 + 0.3 * pow(ridge, 6.0)), m * 0.55 * frost);
   }
   return half4(half3(col), 1.0);
 }
@@ -354,21 +408,6 @@ half4 main(float2 p) {
   float3 col = gold * rays * fall * glow * 0.55;
   col += gold * exp(-r / (minS * 0.12)) * (0.45 * glow + 2.2 * burst * (1.0 - burst));
 
-  // Destellos que salen disparados
-  if (burst > 0.0 && burst < 1.0) {
-    for (int i = 0; i < 36; i++) {
-      float fi = float(i);
-      float a = hash(float2(fi, 1.0)) * 6.2831;
-      float sp = mix(0.25, 0.75, hash(float2(fi, 2.0))) * minS;
-      float t = burst;
-      float2 pos = center + float2(cos(a), sin(a)) * sp * (1.0 - pow(1.0 - t, 3.0)) + float2(0.0, 120.0 * t * t);
-      float sd = length(p - pos);
-      float sz = mix(0.8, 1.8, hash(float2(fi, 4.0)));
-      float star = (1.0 - smoothstep(0.0, 4.5 * sz, sd)) + 0.6 * (1.0 - smoothstep(0.0, 1.4, min(abs(p.x - pos.x), abs(p.y - pos.y)))) * (1.0 - smoothstep(0.0, 22.0 * sz, sd));
-      float tw = 0.6 + 0.4 * sin(time * 12.0 + fi);
-      col += mix(float3(1.0, 0.95, 0.8), gold, hash(float2(fi, 3.0))) * star * tw * (1.0 - t);
-    }
-  }
   float alpha = clamp(max(col.r, max(col.g, col.b)), 0.0, 1.0);
   return half4(half3(min(col, float3(1.0))), alpha);
 }

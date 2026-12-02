@@ -29,11 +29,11 @@ export default function Root({ children }: { children: ReactNode }) {
 }
 
 const responsiveBackground = `
-body {
-  background-color: #fff;
+html, body {
+  background-color: #0C0E10;
+  /* Sin "tirar para recargar" ni rebote del navegador en móviles */
+  overscroll-behavior: none;
 }
-@media (prefers-color-scheme: dark) {
-  body {
-    background-color: #000;
-  }
-}`;
+/* Sin barras de desplazamiento visibles (se sigue pudiendo desplazar) */
+* { scrollbar-width: none; -ms-overflow-style: none; }
+*::-webkit-scrollbar { display: none; width: 0; height: 0; }`;
