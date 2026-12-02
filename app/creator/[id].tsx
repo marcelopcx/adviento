@@ -160,7 +160,7 @@ export default function CreatorCalendar() {
   const season = seasonOfTheme(cal.theme);
 
   return (
-    <NightScreen snow={false} title={cal.title} theme={themeOf(cal.theme)}>
+    <NightScreen snow={false} title={cal.title} theme={themeOf(cal.theme)} enterDelay={300} enterDuration={600}>
       {/* Lo principal: el código para compartir y los regalos */}
       <Glass style={{ gap: 12 }}>
         <View style={st.codeRow}>

@@ -126,7 +126,7 @@ export function DateRange({ start, end, onChange }: { start: string; end: string
       </View>
       </GestureDetector>
       <Text style={[s.muted, { textAlign: 'center', fontSize: 13 }]}>
-        {span(start, end)} {span(start, end) === 1 ? 'día' : 'días'} (máximo {MAX_DAYS}). Toca dos días o mantén pulsado y arrastra.
+        {span(start, end)} {span(start, end) === 1 ? 'día' : 'días'}. Toca el primero y el último, o desliza el dedo entre ellos.
       </Text>
     </View>
   );

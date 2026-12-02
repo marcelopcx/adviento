@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useFrameCallback, useSharedValue, withRepeat, withSequence, withSpring, withTiming, type SharedValue } from 'react-native-reanimated';
 import { Icon } from '@/components/Icon';
+import { claimCoupon } from '@/lib/claim';
 import { downloadGiftMedia } from '@/lib/download';
 import { signedUrl } from '@/lib/supabase';
 import { c, s } from '@/lib/theme';
@@ -230,7 +231,7 @@ function DownloadButton({ path, title, uri, kind }: { path: string; title: strin
     if (state === 'busy') return;
     setState('busy');
     try {
-      await downloadGiftMedia(path, title, uri);
+      await downloadGiftMedia(path, title);
       setState('done');
     } catch (e) {
       setState('idle');
@@ -256,6 +257,38 @@ function DownloadButton({ path, title, uri, kind }: { path: string; title: strin
         </View>
       </Pressable>
     </Animated.View>
+  );
+}
+
+/** Etiqueta para reclamar un cupón: abre WhatsApp con el mensaje listo para mandárselo a quien lo regaló. */
+function ClaimButton({ gift }: { gift: Pick<Gift, 'title' | 'coupon_code'> }) {
+  const font = useFont();
+  const seal = useSeason().gift.seal || '#B3261E';
+  const [busy, setBusy] = useState(false);
+  async function run() {
+    if (busy) return;
+    setBusy(true);
+    try { await claimCoupon(gift); }
+    catch (e) {
+      const msg = `No se pudo abrir WhatsApp: ${(e as Error)?.message ?? e}`;
+      if (Platform.OS === 'web') window.alert(msg); else Alert.alert('Reclamar cupón', msg);
+    }
+    setBusy(false);
+  }
+  return (
+    <View style={{ alignItems: 'center', transform: [{ rotate: '1.2deg' }] }}>
+      <Pressable onPress={run} accessibilityRole="button" accessibilityLabel="Reclamar el cupón por WhatsApp"
+        style={({ pressed }) => [st.keep, pressed && { transform: [{ scale: 0.97 }] }]}>
+        <View style={{ position: 'absolute', left: 9, top: '50%', marginTop: -7, width: 14, height: 14, borderRadius: 7, backgroundColor: '#FBF4E4', borderWidth: 2, borderColor: '#B8935A' }} />
+        <View style={[st.keepBadge, { backgroundColor: seal }]}>
+          {busy ? <ActivityIndicator size="small" color="#FFF8E8" /> : <Icon name="coupon" size={20} color="#FFF8E8" />}
+        </View>
+        <View style={{ flex: 1 }}>
+          <Text style={{ fontFamily: font.display, fontSize: 22, lineHeight: 28, color: '#3A2210' }}>Reclamar cupón</Text>
+          <Text style={{ fontSize: 13, color: '#7A4A1C' }}>Avísale por WhatsApp que quieres usarlo.</Text>
+        </View>
+      </Pressable>
+    </View>
   );
 }
 
@@ -305,6 +338,7 @@ export function GiftView({ gift, localUri, preloadedUri, onMediaPlaying }: {
       {gift.kind === 'audio' && uri && <Audio uri={uri} title={gift.title} onPlaying={onMediaPlaying} />}
       {needsMedia && !!uri && !!path && !localUri && <DownloadButton path={path} title={gift.title} uri={uri} kind={gift.kind as 'photo' | 'video' | 'audio'} />}
       {gift.kind === 'coupon' && <Coupon text={gift.coupon_code} uri={uri} onError={setErr} />}
+      {gift.kind === 'coupon' && !localUri && <ClaimButton gift={gift} />}
       {gift.kind === 'physical' && <PhysicalGift what={gift.coupon_code} hint={gift.hint ?? null} uri={uri} onError={setErr} />}
       {!!gift.message && <Text style={s.paperBody}>{gift.message}</Text>}
     </View>

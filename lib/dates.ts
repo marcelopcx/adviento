@@ -1,5 +1,5 @@
 /** Fechas de calendario como texto AAAA-MM-DD (sin horas ni zonas horarias). */
-export const MAX_DAYS = 62;
+export const MAX_DAYS = 31;
 
 export const toDate = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); };
 export const toIso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

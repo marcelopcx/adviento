@@ -1,6 +1,4 @@
-import { File, Paths } from 'expo-file-system';
-import * as Sharing from 'expo-sharing';
-import { Platform } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import { BUCKET, supabase } from './supabase';
 
 /** Nombre de archivo legible: el título del regalo (o «adviento») más la extensión original. */
@@ -12,19 +10,14 @@ function fileName(path: string, title: string | null) {
 
 /**
  * Guarda en el dispositivo la foto, el video o el audio de un regalo.
- * Web: descarga directa. Teléfono: baja el archivo y abre el menú de compartir,
- * donde está «Guardar imagen/video» o «Guardar en Archivos».
+ * Web: descarga directa. Teléfono: se abre la dirección de descarga en el navegador del sistema,
+ * que guarda el archivo en el dispositivo. No usa módulos nativos nuevos, así que llega por actualización OTA.
  */
-export async function downloadGiftMedia(path: string, title: string | null, uri?: string) {
-  // Los calendarios de ejemplo no están en el servidor: su archivo viene incluido en la app
-  const demo = path.startsWith('demo/') && !!uri;
-  const name = fileName(demo ? uri! : path, title);
-  let url = uri ?? '';
-  if (!demo) {
-    const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(path, 60 * 10, { download: name });
-    if (error) throw error;
-    url = data.signedUrl;
-  }
+export async function downloadGiftMedia(path: string, title: string | null) {
+  const name = fileName(path, title);
+  const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(path, 60 * 10, { download: name });
+  if (error) throw error;
+  const url = data.signedUrl;
   if (Platform.OS === 'web') {
     const a = document.createElement('a');
     a.href = url;
@@ -34,9 +27,6 @@ export async function downloadGiftMedia(path: string, title: string | null, uri?
     a.remove();
     return;
   }
-  const file = new File(Paths.cache, name);
-  if (file.exists) file.delete();
-  const saved = await File.downloadFileAsync(url, file);
-  if (!(await Sharing.isAvailableAsync())) throw new Error('Este dispositivo no permite guardar archivos.');
-  await Sharing.shareAsync(saved.uri, { dialogTitle: 'Guardar' });
+  // Teléfono: el navegador del sistema baja el archivo (la dirección fuerza la descarga) y lo deja en Descargas
+  await Linking.openURL(url);
 }

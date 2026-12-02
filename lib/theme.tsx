@@ -86,13 +86,18 @@ export function Button({ title, onPress, variant = 'primary', loading, disabled,
 /** Campo de texto con etiqueta. Si es una contraseña (`secureTextEntry`), lleva el ojito para verla u ocultarla. */
 export function Field({ label, ...props }: TextInputProps & { label: string }) {
   const [shown, setShown] = useState(false);
+  const [focused, setFocused] = useState(false);
   const password = !!props.secureTextEntry;
   return (
     <View style={{ gap: 6 }}>
       <Text style={s.label}>{label}</Text>
       <View>
+        {/* Foco propio: borde dorado y fondo un poco más claro. El contorno del navegador (naranja, con esquinas cuadradas) se apaga. */}
         <TextInput placeholderTextColor="rgba(244,247,251,0.4)" {...props} secureTextEntry={password && !shown}
-          style={[s.input, props.multiline && { minHeight: 120, textAlignVertical: 'top' }, password && { paddingRight: 52 }, props.style]} />
+          onFocus={(e) => { setFocused(true); props.onFocus?.(e); }}
+          onBlur={(e) => { setFocused(false); props.onBlur?.(e); }}
+          style={[s.input, props.multiline && { minHeight: 120, textAlignVertical: 'top' }, password && { paddingRight: 52 },
+            focused && { borderColor: c.goldLight, backgroundColor: 'rgba(255,255,255,0.1)' }, { outlineStyle: 'none', outlineWidth: 0 } as object, props.style]} />
         {password && (
           <Pressable onPress={() => setShown(!shown)} hitSlop={8} accessibilityRole="button"
             accessibilityLabel={shown ? 'Ocultar la contraseña' : 'Mostrar la contraseña'}
@@ -175,7 +180,7 @@ export function TopBar({ title, right, back = true }: { title?: string; right?: 
   );
 }
 
-export function NightScreen({ children, snow = true, scroll = true, center = false, maxWidth = MAX_W, loading = false, title, right, back = true, bar = true, theme }: {
+export function NightScreen({ children, snow = true, scroll = true, center = false, maxWidth = MAX_W, loading = false, title, right, back = true, bar = true, theme, enterDelay = 30, enterDuration = 380 }: {
   children?: ReactNode; snow?: boolean; scroll?: boolean; center?: boolean; maxWidth?: number;
   loading?: boolean;
   /** @deprecated ya no hay esqueletos: mientras carga hay tormenta de nieve */
@@ -186,13 +191,15 @@ export function NightScreen({ children, snow = true, scroll = true, center = fal
   theme?: Theme;
   /** @deprecated el fondo usa el último tema mientras carga y cambia con transición */
   waitForTheme?: boolean;
+  /** Pantallas pesadas (mosaico de Skia): esperar a que el contenido esté dibujado antes del fundido de entrada. */
+  enterDelay?: number; enterDuration?: number;
 }) {
   const last = useLastTheme();
   const own = theme;
   const th = own ?? last;
   // Menús: si no hay nada que cargar, el contenido está desde el primer fotograma (solo el fundido de la navegación);
   // si carga, entra con un fundido corto
-  const { enter } = useEnterTransition(!loading, { delay: 30, duration: 380, instantIfReady: true });
+  const { enter } = useEnterTransition(!loading, { delay: enterDelay, duration: enterDuration, instantIfReady: true });
 
   // Tormenta de nieve (global) solo si la carga tarda (> 0,3 s); al terminar se calma poco a poco
   useStorm(loading);
@@ -215,7 +222,7 @@ export function NightScreen({ children, snow = true, scroll = true, center = fal
   const top = center && bar;
   const fadeStyle = useAnimatedStyle(() => ({ opacity: enter.value }));
   const inner = (
-    <View style={{ width: '100%', maxWidth, alignSelf: 'center', gap: 16 }}>{children}</View>
+    <View style={{ width: '100%', maxWidth, alignSelf: 'center', gap: 16, ...(scroll ? {} : { flex: 1 }) }}>{children}</View>
   );
   return (
     <ThemeContext.Provider value={th}>
