@@ -180,3 +180,18 @@ alter table gifts add column if not exists hint text;
 
 -- Tema visual de cada calendario (fondo, acento y papeles de regalo)
 alter table calendars add column if not exists theme text not null default 'noche';
+
+
+-- Compatibilidad con la app de las tiendas (Servidor → Servidor propio):
+-- calendarios de hasta 62 días y el botón «Eliminar mi cuenta».
+alter table calendars drop constraint if exists calendars_days_check;
+alter table calendars add constraint calendars_days_check check (days between 1 and 62);
+
+create or replace function delete_my_account() returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'not_authenticated'; end if;
+  delete from auth.users where id = auth.uid();
+end $$;
+revoke all on function delete_my_account() from public, anon;
+grant execute on function delete_my_account() to authenticated;

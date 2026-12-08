@@ -66,6 +66,9 @@ plan gratuito alcanza de sobra para un calendario. Necesitas:
 - Para probar en el teléfono, la app [Expo Go](https://expo.dev/go). Para instalarla como app propia, una cuenta
   gratuita de [Expo](https://expo.dev) (Android) o Xcode y un Apple ID (iPhone).
 
+¿Solo quieres usar la app de App Store o Google Play con tu servidor? Sigue
+[Conectar la app de la tienda](docs/clave-de-conexion.md): no hace falta compilar nada.
+
 ### 1. Prepara la base de datos
 
 1. Crea un proyecto nuevo en Supabase.
