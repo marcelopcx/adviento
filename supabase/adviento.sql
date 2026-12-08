@@ -1,9 +1,14 @@
+-- Adviento: base de datos completa.
+-- Ejecuta este archivo entero, una sola vez, en el SQL Editor de un proyecto nuevo de Supabase.
+
+-- ───────── init ─────────
+
 -- Adviento: esquema inicial
 -- Un "creador" arma un calendario con un regalo por día.
 -- Un "destinatario" se une con un código y solo puede leer los regalos
 -- cuyo día ya llegó (lo hace cumplir la base de datos, no la app).
 
-create type gift_kind as enum ('text', 'photo', 'video', 'audio', 'coupon');
+create type gift_kind as enum ('text', 'photo', 'video', 'audio', 'coupon', 'physical');
 
 create table calendars (
   id            uuid primary key default gen_random_uuid(),
@@ -142,3 +147,36 @@ create policy "leer archivos visibles" on storage.objects
       or exists (select 1 from gifts g where g.media_path = name and gift_visible(g.id))
     )
   );
+
+-- ───────── mosaico ─────────
+
+-- Diseño del mosaico: modo aleatorio (con semilla) o manual (lista guardada)
+alter table calendars
+  add column if not exists layout_mode text not null default 'random' check (layout_mode in ('random', 'manual')),
+  add column if not exists layout_seed int  not null default floor(random() * 1000000)::int,
+  add column if not exists layout      jsonb;  -- [{ "day": 1, "w": 2, "h": 1, "paper": 3 }, ...] en orden
+
+-- ───────── logo ─────────
+
+-- Logo o imagen opcional que aparece encima del título del calendario
+alter table calendars add column if not exists logo_path text;
+
+-- Los miembros pueden ver la imagen de portada de su calendario (carpeta <calendario>/cover/),
+-- aunque ningún regalo esté desbloqueado todavía.
+create policy "miembros ven la portada" on storage.objects
+  for select using (
+    bucket_id = 'gifts'
+    and (storage.foldername(name))[2] = 'cover'
+    and is_member(((storage.foldername(name))[1])::uuid)
+  );
+
+-- ───────── regalo_fisico ─────────
+
+-- Regalos físicos como tipo propio (separado de los cupones)
+-- Dónde encontrar el regalo físico o cómo se entrega
+alter table gifts add column if not exists hint text;
+
+-- ───────── temas ─────────
+
+-- Tema visual de cada calendario (fondo, acento y papeles de regalo)
+alter table calendars add column if not exists theme text not null default 'noche';

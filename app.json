@@ -24,10 +24,6 @@
         "android.permission.RECORD_AUDIO",
         "android.permission.MODIFY_AUDIO_SETTINGS",
         "android.permission.FOREGROUND_SERVICE",
-        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
-        "android.permission.RECORD_AUDIO",
-        "android.permission.MODIFY_AUDIO_SETTINGS",
-        "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
       ]
     },
@@ -41,7 +37,9 @@
         "expo-build-properties",
         {
           "android": {
-            "abiFilters": ["arm64-v8a"]
+            "abiFilters": [
+              "arm64-v8a"
+            ]
           }
         }
       ],

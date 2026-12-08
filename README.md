@@ -14,9 +14,9 @@ escondido en casa) y la persona que lo recibe entra con un **código de 6 letras
 La base de datos se encarga del bloqueo: un regalo que todavía no toca no se puede leer ni descargar, aunque
 alguien modifique la app.
 
-| Inicio | Entrar con un código |
+| Bienvenida | Entrar con un código |
 |---|---|
-| ![Inicio](docs/img/inicio.png) | ![Entrar con un código](docs/img/codigo.png) |
+| ![Bienvenida](docs/img/bienvenida.png) | ![Entrar con un código](docs/img/codigo.png) |
 | **El calendario** | **El regalo del día** |
 | ![Calendario](docs/img/calendario.png) | ![Regalo cerrado](docs/img/regalo-cerrado.png) |
 | **La apertura** | **El regalo abierto** |
@@ -28,17 +28,11 @@ alguien modifique la app.
 <tr>
 <td valign="top" width="65%">
 
-- **Mosaico de regalos** de tamaños distintos, con papeles, cintas y escarcha dibujados en tiempo real con
-  shaders de Skia. El orden es aleatorio, por día o a mano (mantén pulsado para mover).
-- **Apertura tipo cofre**: la caja tiembla, la tapa sale disparada, la luz escapa y la tarjeta sube al centro,
-  con sonido y música en bucle sin cortes. Solo la primera vez: después el regalo se muestra directamente.
-- **Seis tipos de regalo**: carta, foto (con movimiento sutil), video, audio, cupón y regalo físico con una
-  pista de dónde encontrarlo.
-- **Cuenta regresiva** hasta el próximo regalo y **aviso diario** a las 8:00 con sonido.
-- **Temas por calendario** (Noche, Nieve, Chimenea, Romántico), con título y logo propios.
-- **Tormenta de nieve** mientras carga y como transición entre pantallas, sobre un único fondo que nunca parpadea.
-- **Panel del creador** en la misma app (también en el navegador): días, regalos, aspecto y código para compartir.
-- **Actualizaciones por internet** (EAS Update): los cambios de código llegan sin reinstalar.
+- **Regalos que se abren cada día**: carta, foto, video, audio, cupón o regalo físico, con una apertura animada.
+- **Temporadas**: Navidad y San Valentín, cada una con sus colores, música y efectos.
+- **Crear un calendario en 3 pasos**, desde la app o el navegador, y compartirlo con un código.
+- **Cuenta regresiva y aviso diario** hasta el próximo regalo.
+- **Código abierto**: funciona gratis con tu propio proyecto de Supabase.
 
 </td>
 <td valign="top" align="center" width="35%">
@@ -51,13 +45,10 @@ con una ya abierta y una estrella por moño.</sub>
 
 ## Cómo funciona
 
-```mermaid
-flowchart LR
-  C["Creador<br>(correo y contraseña)"] -- "regalos, fotos, videos" --> S[("Supabase<br>Postgres + Storage")]
-  S -- "código de 6 letras" --> D["Destinataria<br>(sesión anónima)"]
-  D -- "join_calendar(código)" --> S
-  S -- "calendar_days(): solo lo que ya se desbloqueó" --> D
-```
+<p align="center"><img src="docs/diagramas/arquitectura.svg" alt="Arquitectura de Adviento: la app del creador y de la destinataria contra Supabase"></p>
+
+<p align="center"><img src="docs/diagramas/bloqueo.svg" alt="Bloqueo por día: el servidor solo entrega el regalo si su día ya llegó"></p>
+
 
 - **Creadores**: cuenta con correo. Crean calendarios, suben archivos al bucket privado `gifts` y comparten el código.
 - **Destinatarias**: entran sin cuenta (inicio de sesión anónimo) con el código (RPC `join_calendar`).
@@ -65,71 +56,92 @@ flowchart LR
   Los archivos se sirven con URLs firmadas.
 - **Avisos**: notificaciones locales programadas en el propio teléfono; no hace falta servidor de push.
 
-## Configuración (una sola vez)
+## Móntalo tú mismo
 
-1. Crea un proyecto en [supabase.com](https://supabase.com).
-2. En **SQL Editor**, ejecuta en orden los archivos de `supabase/migrations/`:
-   `0001_init.sql`, `0002_mosaico.sql`, `0003_logo.sql`, `0004_regalo_fisico.sql` y `0005_temas.sql`.
-3. En **Authentication → Sign In / Providers**, activa **Allow anonymous sign-ins**.
-   Para pruebas puedes desactivar «Confirm email».
-4. Copia `.env.example` a `.env` y pon la URL y la clave publicable (en **Project Settings → API**).
+Adviento no tiene un servidor compartido: cada quien lo usa con **su propio proyecto de Supabase**, que en el
+plan gratuito alcanza de sobra para un calendario. Necesitas:
 
-## Desarrollo
+- [Node.js](https://nodejs.org) 20 o superior.
+- Una cuenta gratuita de [Supabase](https://supabase.com).
+- Para probar en el teléfono, la app [Expo Go](https://expo.dev/go). Para instalarla como app propia, una cuenta
+  gratuita de [Expo](https://expo.dev) (Android) o Xcode y un Apple ID (iPhone).
+
+### 1. Prepara la base de datos
+
+1. Crea un proyecto nuevo en Supabase.
+2. Abre **SQL Editor**, pega todo el contenido de [`supabase/adviento.sql`](supabase/adviento.sql) y pulsa **Run**.
+   Crea las tablas, las reglas de bloqueo por día y el almacenamiento de los regalos.
+3. En **Authentication → Sign In / Providers**, activa **Allow anonymous sign-ins**: así entra quien recibe el
+   calendario, sin crear cuenta. Si no quieres confirmar tu correo al registrarte, desactiva «Confirm email».
+
+### 2. Descarga y conecta la app
 
 ```bash
+git clone https://github.com/marcelopcx/adviento.git
+cd adviento
 npm install
-npx expo start -c        # luego a (Android), i (iOS) o w (web); o escanea el QR con Expo Go
+cp .env.example .env
 ```
 
-En Expo Go se prueba todo menos el icono, el splash y el icono de notificación, que son nativos.
+Abre `.env` y pega los datos de tu proyecto (están en **Project Settings → API** de Supabase):
+
+```
+EXPO_PUBLIC_SUPABASE_URL=https://tu-proyecto.supabase.co
+EXPO_PUBLIC_SUPABASE_ANON_KEY=tu-clave-publicable
+```
+
+### 3. Pruébala
 
 ```bash
-npx tsc --noEmit         # tipos
-npx expo lint            # lint
+npx expo start -c
 ```
 
-## Compilar e instalar
+Escanea el QR con Expo Go, o pulsa `a` (emulador de Android), `i` (simulador de iOS) o `w` (navegador).
+En Expo Go funciona todo salvo el icono, la pantalla de carga y el icono de las notificaciones, que solo aparecen
+en una app compilada.
 
-**En el Mac** (Android con depuración USB activada):
+Crea una cuenta, arma tu calendario y comparte el código de 6 letras con la persona que lo va a recibir.
+
+### 4. Instálala como app
+
+Antes de compilar, **quita de `app.json` el bloque `updates` y `extra.eas.projectId`**: apuntan al proyecto de Expo
+original. Cambia también `ios.bundleIdentifier` y `android.package` por un identificador tuyo
+(por ejemplo `com.tunombre.adviento`). Luego vincula tu proyecto:
+
+```bash
+npx eas-cli@latest login
+npx eas-cli@latest init
+```
+
+**Android (APK para compartir con un enlace)**, compilado en la nube de Expo. Sube antes las dos variables del
+`.env` a tu proyecto, para el entorno `preview`:
+
+```bash
+npx eas-cli@latest env:create --environment preview --name EXPO_PUBLIC_SUPABASE_URL --value "https://tu-proyecto.supabase.co" --visibility plaintext
+npx eas-cli@latest env:create --environment preview --name EXPO_PUBLIC_SUPABASE_ANON_KEY --value "tu-clave-publicable" --visibility plaintext
+npx eas-cli@latest build -p android --profile preview
+```
+
+Al terminar te da un enlace para descargar e instalar el APK.
+
+**En tu computadora**, sin la nube (Android con depuración USB, o iPhone conectado a un Mac):
 
 ```bash
 npx expo prebuild --clean
 npx expo run:android --variant release
-npx expo run:ios --device --configuration Release      # requiere elegir tu Apple ID en Xcode
+npx expo run:ios --device --configuration Release    # Xcode te pedirá elegir tu Apple ID para firmarla
 ```
 
-**En la nube con EAS** (APK para compartir con un enlace). Las variables `EXPO_PUBLIC_SUPABASE_URL` y
-`EXPO_PUBLIC_SUPABASE_ANON_KEY` están registradas en EAS para los entornos `preview` y `production`.
+**Actualizar sin reinstalar**: con EAS, los cambios de código llegan a las apps ya instaladas con
+`npx eas-cli@latest update --channel preview --message "Qué cambió"`. Si cambias el icono, la pantalla de carga,
+los permisos o alguna librería nativa, hay que compilar de nuevo.
+
+### Para quien quiera modificarla
 
 ```bash
-npx eas-cli@latest build -p android --profile preview
+npx tsc --noEmit     # revisa los tipos
+npx expo lint        # revisa el estilo
 ```
-
-**Actualizaciones sin reinstalar** (solo cambios de JavaScript; icono, splash, permisos o librerías nativas
-requieren compilar de nuevo):
-
-```bash
-npx eas-cli@latest update --channel preview --message "Qué cambió"
-```
-
-## Identidad visual
-
-| | |
-|---|---|
-| **Paleta** | Pino `#0B2418` · Baya `#B3261E` · Oro `#F2C66D` · Nieve `#F4F7FB` · Pergamino `#FBF4E4` · Noche `#0C0E10` |
-| **Títulos** | Mountains of Christmas (solo títulos, nombres y momentos especiales) |
-| **Texto** | Fuente del sistema (San Francisco / Roboto) |
-| **Iconos** | Icons8, paquete Fluent Systems Regular (`icons8.json`) |
-| **Fuentes del logo** | `assets/brand/` (SVG editables: símbolo, icono, fondo y versión monocroma) |
-
-## Sonidos
-
-`assets/sounds/` se genera con `python3 scripts/make_sounds.py`, con síntesis propia:
-
-- `open.m4a`: arpa, ráfaga y acorde de celesta para la apertura. Se convierte con
-  `afconvert -f m4af -d aac open.wav open.m4a`.
-- `music.wav`: «Noche de paz» (1818, dominio público) en caja de música. Se deja en WAV porque AAC añade
-  silencio al inicio y al final y el bucle se notaría.
 
 ## Estructura del proyecto
 
@@ -142,19 +154,19 @@ app/                  pantallas (Expo Router)
   creator/            panel del creador: lista, calendario y editor de regalos
 components/           mosaico, vista de regalos, escena (fondo y nieve globales), cuenta regresiva…
 lib/                  Supabase, temas, mosaico, shaders, notificaciones, audio y navegación
-supabase/migrations/  esquema, RLS, funciones y almacenamiento
+supabase/adviento.sql base de datos completa: esquema, RLS, funciones y almacenamiento
 assets/brand/         identidad visual en SVG
 scripts/              generador de sonidos
-eas.json              perfiles de compilación (preview = APK) y canales de actualización
+eas.json              perfiles de compilación (preview = APK)
 ```
 
-## Hoja de ruta comercial
+## Licencia
 
-- Plantillas: cuenta regresiva para un cumpleaños, un aniversario o San Valentín.
-- Plan gratis con texto y fotos, y plan de pago con video y audio (RevenueCat).
-- Calendarios compartidos entre varios creadores.
-- Límites de tamaño por archivo y compresión de video.
-- Política de privacidad y borrado de cuenta (obligatorios en las tiendas).
+[GNU AGPL v3](LICENSE). Puedes usarlo, modificarlo y alojarlo; si ofreces un servicio basado en él, debes
+publicar también tus cambios.
+
+Los iconos son [Fluent UI System Icons](https://github.com/microsoft/fluentui-system-icons) (MIT) y las
+tipografías *Mountains of Christmas* y *Dancing Script* se usan bajo la licencia OFL.
 
 ---
 

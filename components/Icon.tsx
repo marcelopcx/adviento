@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { View } from 'react-native';
 
-// Iconos de Icons8 (pack Fluent Systems Regular, ver icons8.json). PNG blancos que se tiñen aquí.
+// Iconos Fluent UI System Icons de Microsoft (licencia MIT, ver assets/icons/LICENSE). PNG blancos que se tiñen aquí.
 const ICONS = {
   close: require('@/assets/icons/close.png'),
   music: require('@/assets/icons/music.png'),

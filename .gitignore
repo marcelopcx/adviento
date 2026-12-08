@@ -40,3 +40,8 @@ yarn-error.*
 /ios
 /android
 .env
+
+# Entorno local
+AGENTS.md
+.claude/
+.vscode/
